@@ -1,0 +1,564 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // GLOBAL PRIMITIVES & IDENTITY HELPERS
+    // =========================================================================
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() &&
+        request.auth.token.email is string &&
+        request.auth.token.email_verified == true;
+    }
+
+    function userEmail() {
+      return request.auth.token.email.lower();
+    }
+
+    function isSuperAdmin() {
+      return isVerified() && userEmail() == 'huynhthanhchinhchauhung@gmail.com';
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidEmailId(id) {
+      return id is string && id.size() >= 5 && id.size() <= 128 && id.matches('^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$');
+    }
+
+    function isValidDateStr(val) {
+      return val is string && val.size() == 10 && val.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isValidTimeStr(val) {
+      return val is string && val.size() == 5 && val.matches('^\\d{2}:\\d{2}$');
+    }
+
+    function userDocPath() {
+      return /databases/$(database)/documents/users/$(userEmail());
+    }
+
+    function hasActiveStaffProfile() {
+      return isVerified() &&
+        exists(userDocPath()) &&
+        get(userDocPath()).data.isActive == true;
+    }
+
+    function isActiveUser() {
+      return isSuperAdmin() || hasActiveStaffProfile();
+    }
+
+    function staffRole() {
+      return get(userDocPath()).data.role;
+    }
+
+    function staffUnit() {
+      return get(userDocPath()).data.unit;
+    }
+
+    function isRole(roleName) {
+      return hasActiveStaffProfile() && staffRole() == roleName;
+    }
+
+    function hasAnyRole(allowedRoles) {
+      return isSuperAdmin() || (hasActiveStaffProfile() && staffRole() in allowedRoles);
+    }
+
+    // =========================================================================
+    // VALIDATION BLUEPRINTS (ANTI-UPDATE-GAP)
+    // =========================================================================
+    function isValidUserAccount(data, emailId) {
+      return data.keys().hasAll(['email', 'fullName', 'role', 'unit', 'isActive', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['email', 'fullName', 'role', 'unit', 'isActive', 'createdAt', 'updatedAt']) &&
+        data.email is string && data.email == emailId && isValidEmailId(data.email) &&
+        data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120 &&
+        data.role is string && data.role in ['ADMIN_LANH_DAO', 'PHONG_KINH_TE', 'TRUONG_AP', 'DON_VI_CAP_NUOC', 'KE_TOAN_QUY'] &&
+        data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 120 &&
+        data.isActive is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidActiveScenario(data) {
+      return data.keys().hasAll([
+          'scenarioLevel', 'title', 'boundary4PermilleKm', 'boundary1PermilleKm',
+          'note', 'updatedByEmail', 'updatedByName', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'scenarioLevel', 'title', 'boundary4PermilleKm', 'boundary1PermilleKm',
+          'note', 'updatedByEmail', 'updatedByName', 'updatedAt'
+        ]) &&
+        data.scenarioLevel is int && data.scenarioLevel in [1, 2, 3] &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 150 &&
+        data.boundary4PermilleKm is number && data.boundary4PermilleKm >= 0 && data.boundary4PermilleKm <= 200 &&
+        data.boundary1PermilleKm is number && data.boundary1PermilleKm >= 0 && data.boundary1PermilleKm <= 200 &&
+        data.note is string && data.note.size() <= 500 &&
+        data.updatedByEmail is string && data.updatedByEmail == userEmail() && data.updatedByEmail.size() <= 128 &&
+        data.updatedByName is string && data.updatedByName.size() >= 1 && data.updatedByName.size() <= 120 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSalinityLog(data) {
+      return data.keys().hasAll([
+          'measuredDate', 'measuredTime', 'stationName', 'salinityPermille',
+          'waterPlantImpact', 'tideState', 'note', 'communeCode',
+          'recordedByEmail', 'recordedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'measuredDate', 'measuredTime', 'stationName', 'salinityPermille',
+          'waterPlantImpact', 'tideState', 'note', 'communeCode',
+          'recordedByEmail', 'recordedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidDateStr(data.measuredDate) &&
+        isValidTimeStr(data.measuredTime) &&
+        data.stationName is string && data.stationName.size() >= 1 && data.stationName.size() <= 120 &&
+        data.salinityPermille is number && data.salinityPermille >= 0 && data.salinityPermille <= 40 &&
+        data.waterPlantImpact is string && data.waterPlantImpact in ['NONE', 'LONG_DINH', 'THOI_LAI', 'BOTH'] &&
+        data.tideState is string && data.tideState in ['TRIEU_CUONG', 'TRIEU_RONG', 'BINH_THUONG'] &&
+        data.note is string && data.note.size() <= 500 &&
+        data.communeCode is string && data.communeCode == 'CHAU_HUNG' &&
+        data.recordedByEmail is string && data.recordedByEmail.size() >= 5 && data.recordedByEmail.size() <= 128 &&
+        data.recordedByName is string && data.recordedByName.size() >= 1 && data.recordedByName.size() <= 120 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidIrrigationWork(data) {
+      return data.keys().hasAll([
+          'code', 'name', 'category', 'hamlet', 'lengthMeters', 'status',
+          'gateStatus', 'lastInspectedDate', 'note', 'communeCode',
+          'updatedByEmail', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'code', 'name', 'category', 'hamlet', 'lengthMeters', 'status',
+          'gateStatus', 'lastInspectedDate', 'note', 'communeCode',
+          'updatedByEmail', 'createdAt', 'updatedAt'
+        ]) &&
+        data.code is string && data.code.size() >= 1 && data.code.size() <= 40 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 150 &&
+        data.category is string && data.category in ['CONG', 'KENH_RACH', 'DE_BAO'] &&
+        data.hamlet is string && data.hamlet.size() >= 1 && data.hamlet.size() <= 100 &&
+        data.lengthMeters is number && data.lengthMeters >= 0 && data.lengthMeters <= 200000 &&
+        data.status is string && data.status in ['HOAT_DONG_TOT', 'DANG_DONG_NGAN_MAN', 'CAN_DUY_TU', 'HU_HONG'] &&
+        data.gateStatus is string && data.gateStatus.size() <= 80 &&
+        isValidDateStr(data.lastInspectedDate) &&
+        data.note is string && data.note.size() <= 500 &&
+        data.communeCode is string && data.communeCode == 'CHAU_HUNG' &&
+        data.updatedByEmail is string && data.updatedByEmail == userEmail() && data.updatedByEmail.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAgriAdvisory(data) {
+      return data.keys().hasAll([
+          'title', 'sector', 'urgency', 'content', 'targetHamlets',
+          'effectiveDate', 'communeCode', 'authorEmail', 'authorName',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'title', 'sector', 'urgency', 'content', 'targetHamlets',
+          'effectiveDate', 'communeCode', 'authorEmail', 'authorName',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 180 &&
+        data.sector is string && data.sector in ['Trồng trọt', 'Chăn nuôi', 'Thủy sản'] &&
+        data.urgency is string && data.urgency in ['THONG_THUONG', 'CANH_BAO', 'KHAN_CAP'] &&
+        data.content is string && data.content.size() >= 1 && data.content.size() <= 2500 &&
+        data.targetHamlets is string && data.targetHamlets.size() >= 1 && data.targetHamlets.size() <= 200 &&
+        isValidDateStr(data.effectiveDate) &&
+        data.communeCode is string && data.communeCode == 'CHAU_HUNG' &&
+        data.authorEmail is string && data.authorEmail.size() >= 5 && data.authorEmail.size() <= 128 &&
+        data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 120 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDamageReport(data) {
+      return data.keys().hasAll([
+          'reportCode', 'reportDate', 'hamlet', 'disasterType', 'sector',
+          'affectedAreaOrQty', 'damageRatePercent', 'estimatedLossVnd',
+          'description', 'status', 'createdByEmail', 'createdByName',
+          'verifiedByEmail', 'verifiedByName', 'verificationNote',
+          'approvedByEmail', 'approvedByName', 'approvalNote',
+          'communeCode', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'reportCode', 'reportDate', 'hamlet', 'disasterType', 'sector',
+          'affectedAreaOrQty', 'damageRatePercent', 'estimatedLossVnd',
+          'description', 'status', 'createdByEmail', 'createdByName',
+          'verifiedByEmail', 'verifiedByName', 'verificationNote',
+          'approvedByEmail', 'approvedByName', 'approvalNote',
+          'communeCode', 'createdAt', 'updatedAt'
+        ]) &&
+        data.reportCode is string && data.reportCode.size() >= 1 && data.reportCode.size() <= 40 &&
+        isValidDateStr(data.reportDate) &&
+        data.hamlet is string && data.hamlet.size() >= 1 && data.hamlet.size() <= 100 &&
+        data.disasterType is string && data.disasterType in ['Xâm nhập mặn', 'Hạn hán', 'Giông lốc', 'Sạt lở bờ sông', 'Triều cường'] &&
+        data.sector is string && data.sector in ['Trồng trọt', 'Chăn nuôi', 'Thủy sản', 'Thủy lợi & Hạ tầng'] &&
+        data.affectedAreaOrQty is string && data.affectedAreaOrQty.size() >= 1 && data.affectedAreaOrQty.size() <= 120 &&
+        data.damageRatePercent is number && data.damageRatePercent >= 0 && data.damageRatePercent <= 100 &&
+        data.estimatedLossVnd is number && data.estimatedLossVnd >= 0 && data.estimatedLossVnd <= 1000000000000 &&
+        data.description is string && data.description.size() >= 1 && data.description.size() <= 1000 &&
+        data.status is string && data.status in ['CHO_THAM_DINH', 'DA_THAM_DINH', 'DA_DUYET'] &&
+        data.createdByEmail is string && data.createdByEmail.size() >= 5 && data.createdByEmail.size() <= 128 &&
+        data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 120 &&
+        data.verifiedByEmail is string && data.verifiedByEmail.size() <= 128 &&
+        data.verifiedByName is string && data.verifiedByName.size() <= 120 &&
+        data.verificationNote is string && data.verificationNote.size() <= 500 &&
+        data.approvedByEmail is string && data.approvedByEmail.size() <= 128 &&
+        data.approvedByName is string && data.approvedByName.size() <= 120 &&
+        data.approvalNote is string && data.approvalNote.size() <= 500 &&
+        data.communeCode is string && data.communeCode == 'CHAU_HUNG' &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPcttFundRecord(data) {
+      return data.keys().hasAll([
+          'taxCode', 'taxpayerName', 'taxpayerType', 'hamletOrAddress',
+          'amountDueVnd', 'amountPaidVnd', 'status', 'receiptNumber',
+          'paidDate', 'fiscalYear', 'deadlineDate', 'note', 'communeCode',
+          'updatedByEmail', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'taxCode', 'taxpayerName', 'taxpayerType', 'hamletOrAddress',
+          'amountDueVnd', 'amountPaidVnd', 'status', 'receiptNumber',
+          'paidDate', 'fiscalYear', 'deadlineDate', 'note', 'communeCode',
+          'updatedByEmail', 'createdAt', 'updatedAt'
+        ]) &&
+        data.taxCode is string && data.taxCode.size() >= 1 && data.taxCode.size() <= 30 &&
+        data.taxpayerName is string && data.taxpayerName.size() >= 1 && data.taxpayerName.size() <= 180 &&
+        data.taxpayerType is string && data.taxpayerType in ['Doanh nghiệp', 'Hộ kinh doanh', 'Cán bộ / Công chức'] &&
+        data.hamletOrAddress is string && data.hamletOrAddress.size() >= 1 && data.hamletOrAddress.size() <= 200 &&
+        data.amountDueVnd is number && data.amountDueVnd >= 0 && data.amountDueVnd <= 10000000000 &&
+        data.amountPaidVnd is number && data.amountPaidVnd >= 0 && data.amountPaidVnd <= 10000000000 &&
+        data.status is string && data.status in ['Đã nộp', 'Chưa nộp', 'Tạm ngừng/Giải thể', 'Chuyển địa bàn'] &&
+        data.receiptNumber is string && data.receiptNumber.size() <= 60 &&
+        data.paidDate is string && (data.paidDate == '' || isValidDateStr(data.paidDate)) &&
+        data.fiscalYear is int && data.fiscalYear >= 2024 && data.fiscalYear <= 2030 &&
+        isValidDateStr(data.deadlineDate) &&
+        data.note is string && data.note.size() <= 500 &&
+        data.communeCode is string && data.communeCode == 'CHAU_HUNG' &&
+        data.updatedByEmail is string && data.updatedByEmail == userEmail() && data.updatedByEmail.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidHamlet(data) {
+      return data.keys().hasAll([
+          'name', 'code', 'note', 'communeCode', 'updatedByEmail', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'name', 'code', 'note', 'communeCode', 'updatedByEmail', 'createdAt', 'updatedAt'
+        ]) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        data.code is string && data.code.size() <= 30 &&
+        data.note is string && data.note.size() <= 300 &&
+        data.communeCode is string && data.communeCode == 'CHAU_HUNG' &&
+        data.updatedByEmail is string && data.updatedByEmail == userEmail() && data.updatedByEmail.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // =========================================================================
+    // COLLECTION 1: USERS (STRICT PII ISOLATION + HARDCODED SUPER ADMIN LOCK)
+    // =========================================================================
+    match /users/{emailId} {
+      allow get: if isVerified() && isValidEmailId(emailId) && (
+        isSuperAdmin() || emailId == userEmail()
+      );
+      allow list: if isSuperAdmin();
+      allow create: if isSuperAdmin() &&
+        isValidEmailId(emailId) &&
+        emailId != 'huynhthanhchinhchauhung@gmail.com' &&
+        isValidUserAccount(incoming(), emailId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isSuperAdmin() &&
+        isValidEmailId(emailId) &&
+        emailId != 'huynhthanhchinhchauhung@gmail.com' &&
+        isValidUserAccount(incoming(), emailId) &&
+        incoming().email == existing().email &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'role', 'unit', 'isActive', 'updatedAt']);
+      allow delete: if isSuperAdmin() &&
+        isValidEmailId(emailId) &&
+        emailId != 'huynhthanhchinhchauhung@gmail.com';
+    }
+
+    // =========================================================================
+    // COLLECTION 2: SYSTEM STATE (ACTIVE SALINITY SCENARIO)
+    // =========================================================================
+    match /system_state/{stateId} {
+      allow get: if isValidId(stateId) && stateId == 'active_scenario' && isActiveUser();
+      allow list: if false;
+      allow create: if isValidId(stateId) &&
+        stateId == 'active_scenario' &&
+        isValidActiveScenario(incoming()) &&
+        incoming().updatedAt == request.time &&
+        hasAnyRole(['ADMIN_LANH_DAO', 'PHONG_KINH_TE', 'DON_VI_CAP_NUOC']);
+      allow update: if isValidId(stateId) &&
+        stateId == 'active_scenario' &&
+        isValidActiveScenario(incoming()) &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'scenarioLevel', 'title', 'boundary4PermilleKm', 'boundary1PermilleKm',
+          'note', 'updatedByEmail', 'updatedByName', 'updatedAt'
+        ]) &&
+        hasAnyRole(['ADMIN_LANH_DAO', 'PHONG_KINH_TE', 'DON_VI_CAP_NUOC']);
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // COLLECTION 3: SALINITY LOGS
+    // =========================================================================
+    match /salinity_logs/{logId} {
+      allow get: if isValidId(logId) && isActiveUser();
+      allow list: if isActiveUser() && resource.data.communeCode == 'CHAU_HUNG';
+      allow create: if isValidId(logId) &&
+        isValidSalinityLog(incoming()) &&
+        incoming().recordedByEmail == userEmail() &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        hasAnyRole(['ADMIN_LANH_DAO', 'PHONG_KINH_TE', 'DON_VI_CAP_NUOC']);
+      allow update: if isValidId(logId) &&
+        isValidSalinityLog(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().recordedByEmail == existing().recordedByEmail &&
+        incoming().recordedByName == existing().recordedByName &&
+        incoming().communeCode == existing().communeCode &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'measuredDate', 'measuredTime', 'stationName', 'salinityPermille',
+          'waterPlantImpact', 'tideState', 'note', 'updatedAt'
+        ]) &&
+        hasAnyRole(['ADMIN_LANH_DAO', 'PHONG_KINH_TE', 'DON_VI_CAP_NUOC']);
+      allow delete: if isValidId(logId) &&
+        hasAnyRole(['ADMIN_LANH_DAO', 'PHONG_KINH_TE']);
+    }
+
+    // =========================================================================
+    // COLLECTION 4: IRRIGATION WORKS
+    // =========================================================================
+    match /irrigation_works/{workId} {
+      allow get: if isValidId(workId) && isActiveUser();
+      allow list: if isActiveUser() && resource.data.communeCode == 'CHAU_HUNG';
+      allow create: if isValidId(workId) &&
+        isValidIrrigationWork(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        hasAnyRole(['ADMIN_LANH_DAO', 'PHONG_KINH_TE', 'DON_VI_CAP_NUOC']);
+      allow update: if isValidId(workId) &&
+        isValidIrrigationWork(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().communeCode == existing().communeCode &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'code', 'name', 'category', 'hamlet', 'lengthMeters', 'status',
+          'gateStatus', 'lastInspectedDate', 'note', 'updatedByEmail', 'updatedAt'
+        ]) &&
+        hasAnyRole(['ADMIN_LANH_DAO', 'PHONG_KINH_TE', 'DON_VI_CAP_NUOC']);
+      allow delete: if isValidId(workId) &&
+        hasAnyRole(['ADMIN_LANH_DAO', 'PHONG_KINH_TE']);
+    }
+
+    // =========================================================================
+    // COLLECTION 5: AGRICULTURAL ADVISORIES
+    // =========================================================================
+    match /agri_advisories/{advisoryId} {
+      allow get: if isValidId(advisoryId) && isActiveUser();
+      allow list: if isActiveUser() && resource.data.communeCode == 'CHAU_HUNG';
+      allow create: if isValidId(advisoryId) &&
+        isValidAgriAdvisory(incoming()) &&
+        incoming().authorEmail == userEmail() &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        hasAnyRole(['ADMIN_LANH_DAO', 'PHONG_KINH_TE']);
+      allow update: if isValidId(advisoryId) &&
+        isValidAgriAdvisory(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().authorEmail == existing().authorEmail &&
+        incoming().authorName == existing().authorName &&
+        incoming().communeCode == existing().communeCode &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'sector', 'urgency', 'content', 'targetHamlets',
+          'effectiveDate', 'updatedAt'
+        ]) &&
+        hasAnyRole(['ADMIN_LANH_DAO', 'PHONG_KINH_TE']);
+      allow delete: if isValidId(advisoryId) &&
+        hasAnyRole(['ADMIN_LANH_DAO', 'PHONG_KINH_TE']);
+    }
+
+    // =========================================================================
+    // COLLECTION 6: DAMAGE REPORTS (CIRCULAR 43/2015 — 3-STEP WORKFLOW)
+    // =========================================================================
+    match /damage_reports/{reportId} {
+      allow get: if isValidId(reportId) && (
+        hasAnyRole(['ADMIN_LANH_DAO', 'PHONG_KINH_TE', 'DON_VI_CAP_NUOC', 'KE_TOAN_QUY']) ||
+        (isRole('TRUONG_AP') && existing().hamlet == staffUnit())
+      );
+      allow list: if
+        (hasAnyRole(['ADMIN_LANH_DAO', 'PHONG_KINH_TE', 'DON_VI_CAP_NUOC', 'KE_TOAN_QUY']) && resource.data.communeCode == 'CHAU_HUNG') ||
+        (isRole('TRUONG_AP') && resource.data.hamlet == staffUnit());
+      allow create: if isValidId(reportId) &&
+        isValidDamageReport(incoming()) &&
+        incoming().status == 'CHO_THAM_DINH' &&
+        incoming().createdByEmail == userEmail() &&
+        incoming().verifiedByEmail == '' &&
+        incoming().verifiedByName == '' &&
+        incoming().verificationNote == '' &&
+        incoming().approvedByEmail == '' &&
+        incoming().approvedByName == '' &&
+        incoming().approvalNote == '' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time && (
+          hasAnyRole(['ADMIN_LANH_DAO', 'PHONG_KINH_TE']) ||
+          (isRole('TRUONG_AP') && incoming().hamlet == staffUnit())
+        );
+      allow update: if isValidId(reportId) &&
+        isValidDamageReport(incoming()) &&
+        incoming().reportCode == existing().reportCode &&
+        incoming().createdByEmail == existing().createdByEmail &&
+        incoming().createdByName == existing().createdByName &&
+        incoming().communeCode == existing().communeCode &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          // Action 1: Edit pending draft while CHO_THAM_DINH
+          (
+            existing().status == 'CHO_THAM_DINH' &&
+            incoming().status == 'CHO_THAM_DINH' && (
+              (
+                hasAnyRole(['ADMIN_LANH_DAO', 'PHONG_KINH_TE']) &&
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'reportDate', 'hamlet', 'disasterType', 'sector', 'affectedAreaOrQty',
+                  'damageRatePercent', 'estimatedLossVnd', 'description', 'updatedAt'
+                ])
+              ) ||
+              (
+                isRole('TRUONG_AP') &&
+                incoming().hamlet == existing().hamlet &&
+                existing().hamlet == staffUnit() &&
+                existing().createdByEmail == userEmail() &&
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'reportDate', 'disasterType', 'sector', 'affectedAreaOrQty',
+                  'damageRatePercent', 'estimatedLossVnd', 'description', 'updatedAt'
+                ])
+              )
+            )
+          ) ||
+          // Action 2: Step 2 Verification (CHO_THAM_DINH -> DA_THAM_DINH) by PHONG_KINH_TE or SUPER_ADMIN
+          (
+            existing().status == 'CHO_THAM_DINH' &&
+            incoming().status == 'DA_THAM_DINH' &&
+            incoming().verifiedByEmail == userEmail() &&
+            incoming().verifiedByName.size() >= 1 &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'verifiedByEmail', 'verifiedByName', 'verificationNote', 'updatedAt'
+            ]) &&
+            hasAnyRole(['PHONG_KINH_TE'])
+          ) ||
+          // Action 3: Step 3 Final Approval (DA_THAM_DINH -> DA_DUYET) by ADMIN_LANH_DAO or SUPER_ADMIN
+          (
+            existing().status == 'DA_THAM_DINH' &&
+            incoming().status == 'DA_DUYET' &&
+            incoming().approvedByEmail == userEmail() &&
+            incoming().approvedByName.size() >= 1 &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'approvedByEmail', 'approvedByName', 'approvalNote', 'updatedAt'
+            ]) &&
+            hasAnyRole(['ADMIN_LANH_DAO'])
+          ) ||
+          // Action 4: Super Admin administrative override
+          (
+            isSuperAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'reportDate', 'hamlet', 'disasterType', 'sector', 'affectedAreaOrQty',
+              'damageRatePercent', 'estimatedLossVnd', 'description', 'status',
+              'verifiedByEmail', 'verifiedByName', 'verificationNote',
+              'approvedByEmail', 'approvedByName', 'approvalNote', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(reportId) && (
+        hasAnyRole(['ADMIN_LANH_DAO']) ||
+        (existing().status == 'CHO_THAM_DINH' && (
+          hasAnyRole(['PHONG_KINH_TE']) ||
+          (isRole('TRUONG_AP') && existing().hamlet == staffUnit() && existing().createdByEmail == userEmail())
+        ))
+      );
+    }
+
+    // =========================================================================
+    // COLLECTION 7: PCTT FUND (STRICTLY HIDDEN FROM TRUONG_AP)
+    // =========================================================================
+    match /pctt_fund/{recordId} {
+      allow get: if isValidId(recordId) &&
+        hasAnyRole(['ADMIN_LANH_DAO', 'PHONG_KINH_TE', 'KE_TOAN_QUY', 'DON_VI_CAP_NUOC']);
+      allow list: if
+        hasAnyRole(['ADMIN_LANH_DAO', 'PHONG_KINH_TE', 'KE_TOAN_QUY', 'DON_VI_CAP_NUOC']) &&
+        resource.data.communeCode == 'CHAU_HUNG';
+      allow create: if isValidId(recordId) &&
+        isValidPcttFundRecord(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        hasAnyRole(['ADMIN_LANH_DAO', 'PHONG_KINH_TE', 'KE_TOAN_QUY']);
+      allow update: if isValidId(recordId) &&
+        isValidPcttFundRecord(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().communeCode == existing().communeCode &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'taxCode', 'taxpayerName', 'taxpayerType', 'hamletOrAddress',
+          'amountDueVnd', 'amountPaidVnd', 'status', 'receiptNumber',
+          'paidDate', 'fiscalYear', 'deadlineDate', 'note', 'updatedByEmail', 'updatedAt'
+        ]) &&
+        hasAnyRole(['ADMIN_LANH_DAO', 'PHONG_KINH_TE', 'KE_TOAN_QUY']);
+      allow delete: if isValidId(recordId) &&
+        hasAnyRole(['ADMIN_LANH_DAO', 'KE_TOAN_QUY']);
+    }
+
+    // =========================================================================
+    // COLLECTION 8: HAMLETS (USER-MANAGED HAMLET DIRECTORY)
+    // =========================================================================
+    match /hamlets/{hamletId} {
+      allow get: if isValidId(hamletId) && isActiveUser();
+      allow list: if isActiveUser() && resource.data.communeCode == 'CHAU_HUNG';
+      allow create: if isValidId(hamletId) &&
+        isValidHamlet(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        hasAnyRole(['ADMIN_LANH_DAO', 'PHONG_KINH_TE']);
+      allow update: if isValidId(hamletId) &&
+        isValidHamlet(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().communeCode == existing().communeCode &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'code', 'note', 'updatedByEmail', 'updatedAt'
+        ]) &&
+        hasAnyRole(['ADMIN_LANH_DAO', 'PHONG_KINH_TE']);
+      allow delete: if isValidId(hamletId) &&
+        hasAnyRole(['ADMIN_LANH_DAO', 'PHONG_KINH_TE']);
+    }
+  }
+}

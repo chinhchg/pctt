@@ -1,0 +1,617 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Authorized commune staff account keyed by lowercase Gmail address.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 5,
+          "maxLength": 128,
+          "pattern": "^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$"
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "role": {
+          "type": "string",
+          "enum": [
+            "ADMIN_LANH_DAO",
+            "PHONG_KINH_TE",
+            "TRUONG_AP",
+            "DON_VI_CAP_NUOC",
+            "KE_TOAN_QUY"
+          ]
+        },
+        "unit": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "isActive": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["email", "fullName", "role", "unit", "isActive", "createdAt", "updatedAt"]
+    },
+    "ActiveScenario": {
+      "title": "ActiveScenario",
+      "description": "Active salinity intrusion scenario (KB1, KB2, KB3) on Cửa Đại river for Châu Hưng commune.",
+      "type": "object",
+      "properties": {
+        "scenarioLevel": {
+          "type": "integer",
+          "enum": [1, 2, 3]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 150
+        },
+        "boundary4PermilleKm": {
+          "type": "number"
+        },
+        "boundary1PermilleKm": {
+          "type": "number"
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "updatedByEmail": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 128
+        },
+        "updatedByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "scenarioLevel",
+        "title",
+        "boundary4PermilleKm",
+        "boundary1PermilleKm",
+        "note",
+        "updatedByEmail",
+        "updatedByName",
+        "updatedAt"
+      ]
+    },
+    "SalinityLog": {
+      "title": "SalinityLog",
+      "description": "Daily river and sluice salinity monitoring measurement.",
+      "type": "object",
+      "properties": {
+        "measuredDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "measuredTime": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 5,
+          "pattern": "^\\d{2}:\\d{2}$"
+        },
+        "stationName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "salinityPermille": {
+          "type": "number"
+        },
+        "waterPlantImpact": {
+          "type": "string",
+          "enum": ["NONE", "LONG_DINH", "THOI_LAI", "BOTH"]
+        },
+        "tideState": {
+          "type": "string",
+          "enum": ["TRIEU_CUONG", "TRIEU_RONG", "BINH_THUONG"]
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "communeCode": {
+          "type": "string",
+          "enum": ["CHAU_HUNG"]
+        },
+        "recordedByEmail": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 128
+        },
+        "recordedByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "measuredDate",
+        "measuredTime",
+        "stationName",
+        "salinityPermille",
+        "waterPlantImpact",
+        "tideState",
+        "note",
+        "communeCode",
+        "recordedByEmail",
+        "recordedByName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "IrrigationWork": {
+      "title": "IrrigationWork",
+      "description": "Irrigation infrastructure asset (sluice, canal, or embankment) in Châu Hưng commune.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 150
+        },
+        "category": {
+          "type": "string",
+          "enum": ["CONG", "KENH_RACH", "DE_BAO"]
+        },
+        "hamlet": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "lengthMeters": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["HOAT_DONG_TOT", "DANG_DONG_NGAN_MAN", "CAN_DUY_TU", "HU_HONG"]
+        },
+        "gateStatus": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "lastInspectedDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "communeCode": {
+          "type": "string",
+          "enum": ["CHAU_HUNG"]
+        },
+        "updatedByEmail": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "code",
+        "name",
+        "category",
+        "hamlet",
+        "lengthMeters",
+        "status",
+        "gateStatus",
+        "lastInspectedDate",
+        "note",
+        "communeCode",
+        "updatedByEmail",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AgriAdvisory": {
+      "title": "AgriAdvisory",
+      "description": "Agricultural technical advisory for crops, livestock, and aquaculture.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 180
+        },
+        "sector": {
+          "type": "string",
+          "enum": ["Trồng trọt", "Chăn nuôi", "Thủy sản"]
+        },
+        "urgency": {
+          "type": "string",
+          "enum": ["THONG_THUONG", "CANH_BAO", "KHAN_CAP"]
+        },
+        "content": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2500
+        },
+        "targetHamlets": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "effectiveDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "communeCode": {
+          "type": "string",
+          "enum": ["CHAU_HUNG"]
+        },
+        "authorEmail": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 128
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "title",
+        "sector",
+        "urgency",
+        "content",
+        "targetHamlets",
+        "effectiveDate",
+        "communeCode",
+        "authorEmail",
+        "authorName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DamageReport": {
+      "title": "DamageReport",
+      "description": "Disaster damage assessment record following Circular 43/2015 with 3-step approval workflow.",
+      "type": "object",
+      "properties": {
+        "reportCode": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "reportDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "hamlet": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "disasterType": {
+          "type": "string",
+          "enum": ["Xâm nhập mặn", "Hạn hán", "Giông lốc", "Sạt lở bờ sông", "Triều cường"]
+        },
+        "sector": {
+          "type": "string",
+          "enum": ["Trồng trọt", "Chăn nuôi", "Thủy sản", "Thủy lợi & Hạ tầng"]
+        },
+        "affectedAreaOrQty": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "damageRatePercent": {
+          "type": "number"
+        },
+        "estimatedLossVnd": {
+          "type": "number"
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "status": {
+          "type": "string",
+          "enum": ["CHO_THAM_DINH", "DA_THAM_DINH", "DA_DUYET"]
+        },
+        "createdByEmail": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 128
+        },
+        "createdByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "verifiedByEmail": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "verifiedByName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "verificationNote": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "approvedByEmail": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "approvedByName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "approvalNote": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "communeCode": {
+          "type": "string",
+          "enum": ["CHAU_HUNG"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "reportCode",
+        "reportDate",
+        "hamlet",
+        "disasterType",
+        "sector",
+        "affectedAreaOrQty",
+        "damageRatePercent",
+        "estimatedLossVnd",
+        "description",
+        "status",
+        "createdByEmail",
+        "createdByName",
+        "verifiedByEmail",
+        "verifiedByName",
+        "verificationNote",
+        "approvedByEmail",
+        "approvedByName",
+        "approvalNote",
+        "communeCode",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PcttFundRecord": {
+      "title": "PcttFundRecord",
+      "description": "Natural Disaster Prevention and Control Fund (Quỹ PCTT) taxpayer contribution ledger.",
+      "type": "object",
+      "properties": {
+        "taxCode": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30
+        },
+        "taxpayerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 180
+        },
+        "taxpayerType": {
+          "type": "string",
+          "enum": ["Doanh nghiệp", "Hộ kinh doanh", "Cán bộ / Công chức"]
+        },
+        "hamletOrAddress": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "amountDueVnd": {
+          "type": "number"
+        },
+        "amountPaidVnd": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Đã nộp", "Chưa nộp", "Tạm ngừng/Giải thể", "Chuyển địa bàn"]
+        },
+        "receiptNumber": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "paidDate": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "fiscalYear": {
+          "type": "integer"
+        },
+        "deadlineDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "communeCode": {
+          "type": "string",
+          "enum": ["CHAU_HUNG"]
+        },
+        "updatedByEmail": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "taxCode",
+        "taxpayerName",
+        "taxpayerType",
+        "hamletOrAddress",
+        "amountDueVnd",
+        "amountPaidVnd",
+        "status",
+        "receiptNumber",
+        "paidDate",
+        "fiscalYear",
+        "deadlineDate",
+        "note",
+        "communeCode",
+        "updatedByEmail",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Hamlet": {
+      "title": "Hamlet",
+      "description": "User-managed hamlet (Ấp) directory for Châu Hưng commune.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "code": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "communeCode": {
+          "type": "string",
+          "enum": ["CHAU_HUNG"]
+        },
+        "updatedByEmail": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "name",
+        "code",
+        "note",
+        "communeCode",
+        "updatedByEmail",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{emailId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "Authorized staff directory keyed by lowercase Gmail address. Super Admin huynhthanhchinhchauhung@gmail.com is immutable and hardcoded."
+    },
+    "/system_state/{stateId}": {
+      "schema": { "$ref": "#/entities/ActiveScenario" },
+      "description": "Active salinity response scenario document at system_state/active_scenario."
+    },
+    "/salinity_logs/{logId}": {
+      "schema": { "$ref": "#/entities/SalinityLog" },
+      "description": "Daily salinity observations along Cửa Đại river and commune sluices."
+    },
+    "/irrigation_works/{workId}": {
+      "schema": { "$ref": "#/entities/IrrigationWork" },
+      "description": "Irrigation works registry covering 55 sluices, 76 canals (104,639m), and 8.5km embankments."
+    },
+    "/agri_advisories/{advisoryId}": {
+      "schema": { "$ref": "#/entities/AgriAdvisory" },
+      "description": "Agricultural advisories for crops, livestock, and aquaculture."
+    },
+    "/damage_reports/{reportId}": {
+      "schema": { "$ref": "#/entities/DamageReport" },
+      "description": "Circular 43/2015 disaster damage reports with 3-step approval workflow and hamlet-level isolation for TRUONG_AP."
+    },
+    "/pctt_fund/{recordId}": {
+      "schema": { "$ref": "#/entities/PcttFundRecord" },
+      "description": "PCTT fund taxpayer collection tracking (deadline 30/11/2026), strictly hidden from TRUONG_AP."
+    },
+    "/hamlets/{hamletId}": {
+      "schema": { "$ref": "#/entities/Hamlet" },
+      "description": "User-managed hamlet (Ấp) directory supporting add, edit, and delete."
+    }
+  }
+}

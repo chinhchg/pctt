@@ -1,0 +1,6 @@
+{
+  "name": "Quản trị Nông nghiệp & PCTT — Xã Châu Hưng",
+  "description": "Hệ thống điều hành phòng chống thiên tai, xâm nhập mặn, thủy lợi, thiệt hại TT 43/2015 và Quỹ PCTT của Phòng Kinh tế & Nông nghiệp Xã Châu Hưng, Tỉnh Vĩnh Long.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
