@@ -21,6 +21,7 @@ import {
   Trash2,
   Unlock,
   Upload,
+  UserPlus,
   X,
 } from 'lucide-react';
 import {
@@ -58,7 +59,17 @@ export function UserManagementTab({
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'LOCKED'>('ALL');
   const [selectedEmails, setSelectedEmails] = useState<string[]>([]);
   const [bulkRole, setBulkRole] = useState<StaffRole>('TRUONG_AP');
+  const [bulkAccessMode, setBulkAccessMode] = useState<'KEEP' | 'ACTIVE' | 'LOCKED'>('KEEP');
+  const [bulkUnit, setBulkUnit] = useState('');
   const [busyAction, setBusyAction] = useState(false);
+
+  // Batch Grant Multi-Account Modal state
+  const [batchModalOpen, setBatchModalOpen] = useState(false);
+  const [batchEmailsText, setBatchEmailsText] = useState('');
+  const [batchRole, setBatchRole] = useState<StaffRole>('PHONG_KINH_TE');
+  const [batchUnit, setBatchUnit] = useState('Phòng Kinh tế & Nông nghiệp');
+  const [batchActive, setBatchActive] = useState(true);
+  const [batchError, setBatchError] = useState('');
 
   // Add/Edit Modal state
   const [modalOpen, setModalOpen] = useState(false);
@@ -255,24 +266,161 @@ export function UserManagementTab({
     (email) => email.toLowerCase() !== SUPER_ADMIN_EMAIL
   );
 
-  const handleBulkRoleChange = async () => {
+  const handleInlineRoleChange = async (user: UserAccount, nextRole: StaffRole) => {
+    const normalized = user.email.toLowerCase();
+    if (normalized === SUPER_ADMIN_EMAIL || user.role === nextRole) return;
+    setBusyAction(true);
+    try {
+      await updateDoc(doc(db, 'users', normalized), {
+        role: nextRole,
+        updatedAt: serverTimestamp(),
+      });
+      onNotify(`Đã đổi quyền ${normalized} sang "${ROLE_LABELS[nextRole]}".`);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `users/${normalized}`);
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const handleInlineToggleActive = async (user: UserAccount) => {
+    const normalized = user.email.toLowerCase();
+    if (normalized === SUPER_ADMIN_EMAIL) return;
+    const nextActive = !user.isActive;
+    setBusyAction(true);
+    try {
+      await updateDoc(doc(db, 'users', normalized), {
+        isActive: nextActive,
+        updatedAt: serverTimestamp(),
+      });
+      onNotify(
+        nextActive
+          ? `Đã mở khóa quyền đăng nhập cho ${normalized}.`
+          : `Đã khóa quyền đăng nhập của ${normalized}.`
+      );
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `users/${normalized}`);
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const handleBulkPermissionApply = async () => {
     if (safeSelectedEmails.length === 0) return;
     setBusyAction(true);
     try {
       const batch = writeBatch(db);
+      const trimmedUnit = bulkUnit.trim();
       for (const email of safeSelectedEmails) {
-        batch.update(doc(db, 'users', email), {
+        const patch: Record<string, unknown> = {
           role: bulkRole,
           updatedAt: serverTimestamp(),
-        });
+        };
+        if (bulkAccessMode === 'ACTIVE') patch.isActive = true;
+        if (bulkAccessMode === 'LOCKED') patch.isActive = false;
+        if (trimmedUnit) patch.unit = trimmedUnit.slice(0, 120);
+        batch.update(doc(db, 'users', email), patch);
       }
       await batch.commit();
       onNotify(
-        `Đã đổi vai trò sang "${ROLE_LABELS[bulkRole]}" cho ${safeSelectedEmails.length} tài khoản.`
+        `Đã cập nhật quyền đăng nhập & vai trò "${ROLE_LABELS[bulkRole]}" cho ${safeSelectedEmails.length} tài khoản.`
       );
       setSelectedEmails([]);
+      setBulkAccessMode('KEEP');
+      setBulkUnit('');
     } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, 'users (bulk role)');
+      handleFirestoreError(error, OperationType.UPDATE, 'users (bulk permission)');
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const handleBatchGrantSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBatchError('');
+    const lines = batchEmailsText
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter((l) => l.length > 0);
+
+    if (lines.length === 0) {
+      setBatchError('Vui lòng nhập ít nhất 1 địa chỉ Gmail (mỗi dòng một tài khoản).');
+      return;
+    }
+
+    const parsedItems: { email: string; fullName: string; unit: string }[] = [];
+    const invalidLines: string[] = [];
+    const seen = new Set<string>();
+    let skippedSuperAdmin = false;
+
+    for (const line of lines) {
+      const parts = line.split(/[,;\t]/).map((p) => p.trim());
+      const email = (parts[0] || '').toLowerCase();
+      if (email === SUPER_ADMIN_EMAIL) {
+        skippedSuperAdmin = true;
+        continue;
+      }
+      if (!EMAIL_REGEX.test(email) || email.length > 128) {
+        invalidLines.push(line);
+        continue;
+      }
+      if (seen.has(email)) continue;
+      seen.add(email);
+
+      const fallbackName = email.split('@')[0].replace(/[._-]+/g, ' ');
+      const fullName = (parts[1] || fallbackName).slice(0, 120);
+      const unit = (parts[2] || batchUnit.trim() || 'Xã Châu Hưng').slice(0, 120);
+      parsedItems.push({ email, fullName, unit });
+    }
+
+    if (invalidLines.length > 0) {
+      setBatchError(
+        `Có ${invalidLines.length} dòng không đúng định dạng Gmail: ${invalidLines.slice(0, 3).join(', ')}`
+      );
+      return;
+    }
+
+    if (parsedItems.length === 0) {
+      setBatchError('Không có tài khoản hợp lệ nào để cấp quyền.');
+      return;
+    }
+
+    setBusyAction(true);
+    try {
+      const existingMap = new Map(users.map((u) => [u.email.toLowerCase(), u]));
+      const batch = writeBatch(db);
+      for (const item of parsedItems) {
+        const ref = doc(db, 'users', item.email);
+        if (existingMap.has(item.email)) {
+          batch.update(ref, {
+            fullName: item.fullName,
+            role: batchRole,
+            unit: item.unit,
+            isActive: batchActive,
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          batch.set(ref, {
+            email: item.email,
+            fullName: item.fullName,
+            role: batchRole,
+            unit: item.unit,
+            isActive: batchActive,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+      await batch.commit();
+      onNotify(
+        `Đã cấp/cập nhật quyền "${ROLE_LABELS[batchRole]}" cho ${parsedItems.length} tài khoản${
+          skippedSuperAdmin ? ' (đã bỏ qua Super Admin cố định)' : ''
+        }.`
+      );
+      setBatchModalOpen(false);
+      setBatchEmailsText('');
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, 'users (batch grant)');
     } finally {
       setBusyAction(false);
     }
@@ -444,6 +592,18 @@ export function UserManagementTab({
           >
             <Download className="w-4 h-4 text-slate-600" />
             Xuất Excel
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setBatchError('');
+              setBatchModalOpen(true);
+            }}
+            className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <UserPlus className="w-4 h-4" />
+            Cấp quyền nhiều tài khoản
           </button>
 
           <button
@@ -637,66 +797,137 @@ export function UserManagementTab({
           </div>
         </div>
 
-        {/* Bulk Action Bar when rows selected */}
-        {safeSelectedEmails.length > 0 && (
-          <div className="px-4 py-3 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2 text-xs font-medium">
-              <CheckSquare className="w-4 h-4 text-emerald-400" />
+        {/* Multi-User Permission & Bulk Action Bar (Always accessible with clear selection guidance) */}
+        <div
+          className={`px-4 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 transition-colors ${
+            safeSelectedEmails.length > 0
+              ? 'bg-slate-900 text-white'
+              : 'bg-slate-50/80 text-slate-700'
+          }`}
+        >
+          <div className="flex flex-wrap items-center gap-2.5 text-xs font-medium">
+            <CheckSquare
+              className={`w-4 h-4 ${
+                safeSelectedEmails.length > 0 ? 'text-emerald-400' : 'text-slate-400'
+              }`}
+            />
+            {safeSelectedEmails.length > 0 ? (
+              <>
+                <span>
+                  Đang chọn <strong className="font-mono">{safeSelectedEmails.length}</strong> tài khoản để thay đổi quyền
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedEmails([])}
+                  className="underline text-slate-300 hover:text-white cursor-pointer"
+                >
+                  Bỏ chọn
+                </button>
+              </>
+            ) : (
               <span>
-                Đang chọn <strong className="font-mono">{safeSelectedEmails.length}</strong> tài khoản
+                Tích chọn nhiều tài khoản bên dưới để thay đổi quyền đăng nhập hàng loạt, hoặc đổi trực tiếp từng dòng trong bảng.
               </span>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <select
-                value={bulkRole}
-                onChange={(e) => setBulkRole(e.target.value as StaffRole)}
-                className="px-2.5 py-1.5 text-xs bg-slate-800 border border-slate-700 rounded-md text-white"
-              >
-                {STAFF_ROLES.map((r) => (
-                  <option key={r} value={r}>
-                    {ROLE_LABELS[r]}
-                  </option>
-                ))}
-              </select>
-              <button
-                type="button"
-                disabled={busyAction}
-                onClick={() => void handleBulkRoleChange()}
-                className="px-3 py-1.5 text-xs font-medium bg-emerald-600 hover:bg-emerald-500 rounded-md transition-colors whitespace-nowrap cursor-pointer"
-              >
-                Đổi vai trò hàng loạt
-              </button>
-              <button
-                type="button"
-                disabled={busyAction}
-                onClick={() => void handleBulkStatusChange(false)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-amber-600 hover:bg-amber-500 rounded-md transition-colors whitespace-nowrap cursor-pointer"
-              >
-                <Lock className="w-3.5 h-3.5" />
-                Khóa
-              </button>
-              <button
-                type="button"
-                disabled={busyAction}
-                onClick={() => void handleBulkStatusChange(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-slate-700 hover:bg-slate-600 rounded-md transition-colors whitespace-nowrap cursor-pointer"
-              >
-                <Unlock className="w-3.5 h-3.5" />
-                Mở khóa
-              </button>
-              <button
-                type="button"
-                disabled={busyAction}
-                onClick={() => void handleBulkDelete()}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-red-600 hover:bg-red-500 rounded-md transition-colors whitespace-nowrap cursor-pointer"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                Xóa hàng loạt
-              </button>
-            </div>
+            )}
           </div>
-        )}
+
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={bulkRole}
+              disabled={safeSelectedEmails.length === 0 || busyAction}
+              onChange={(e) => setBulkRole(e.target.value as StaffRole)}
+              className={`px-2.5 py-1.5 text-xs rounded-md border disabled:opacity-50 ${
+                safeSelectedEmails.length > 0
+                  ? 'bg-slate-800 border-slate-700 text-white'
+                  : 'bg-white border-slate-300 text-slate-700'
+              }`}
+              aria-label="Chọn vai trò mới cho các tài khoản đã chọn"
+            >
+              {STAFF_ROLES.map((r) => (
+                <option key={r} value={r}>
+                  Vai trò: {ROLE_LABELS[r]}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={bulkAccessMode}
+              disabled={safeSelectedEmails.length === 0 || busyAction}
+              onChange={(e) =>
+                setBulkAccessMode(e.target.value as 'KEEP' | 'ACTIVE' | 'LOCKED')
+              }
+              className={`px-2.5 py-1.5 text-xs rounded-md border disabled:opacity-50 ${
+                safeSelectedEmails.length > 0
+                  ? 'bg-slate-800 border-slate-700 text-white'
+                  : 'bg-white border-slate-300 text-slate-700'
+              }`}
+              aria-label="Chọn trạng thái đăng nhập cho các tài khoản đã chọn"
+            >
+              <option value="KEEP">Giữ trạng thái đăng nhập</option>
+              <option value="ACTIVE">Cho phép đăng nhập</option>
+              <option value="LOCKED">Khóa đăng nhập</option>
+            </select>
+
+            {bulkRole === 'TRUONG_AP' && safeSelectedEmails.length > 0 && (
+              <>
+                <input
+                  type="text"
+                  list="bulk-hamlet-options"
+                  value={bulkUnit}
+                  onChange={(e) => setBulkUnit(e.target.value)}
+                  placeholder="Ấp mới (để trống nếu giữ nguyên)"
+                  className="px-2.5 py-1.5 text-xs rounded-md bg-slate-800 border border-slate-700 text-white placeholder:text-slate-400 w-44"
+                />
+                <datalist id="bulk-hamlet-options">
+                  {hamletNames.map((h) => (
+                    <option key={h} value={h} />
+                  ))}
+                </datalist>
+              </>
+            )}
+
+            <button
+              type="button"
+              disabled={safeSelectedEmails.length === 0 || busyAction}
+              onClick={() => void handleBulkPermissionApply()}
+              className="px-3 py-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-600 disabled:opacity-40 rounded-md transition-colors whitespace-nowrap cursor-pointer"
+            >
+              Áp dụng quyền ({safeSelectedEmails.length})
+            </button>
+
+            {safeSelectedEmails.length > 0 && (
+              <>
+                <button
+                  type="button"
+                  disabled={busyAction}
+                  onClick={() => void handleBulkStatusChange(true)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium bg-slate-700 hover:bg-slate-600 text-white rounded-md transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  <Unlock className="w-3.5 h-3.5" />
+                  Mở khóa
+                </button>
+                <button
+                  type="button"
+                  disabled={busyAction}
+                  onClick={() => void handleBulkStatusChange(false)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium bg-amber-600 hover:bg-amber-500 text-white rounded-md transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  <Lock className="w-3.5 h-3.5" />
+                  Khóa
+                </button>
+                <button
+                  type="button"
+                  disabled={busyAction}
+                  onClick={() => void handleBulkDelete()}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium bg-red-600 hover:bg-red-500 text-white rounded-md transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Xóa
+                </button>
+              </>
+            )}
+          </div>
+        </div>
 
         {/* Users Table */}
         <div className="overflow-x-auto">
@@ -792,22 +1023,53 @@ export function UserManagementTab({
                         {user.fullName}
                       </td>
                       <td className="py-3 px-4 text-xs text-slate-700">
-                        <div className="font-medium text-slate-900">
-                          {ROLE_LABELS[user.role]}
-                        </div>
-                        <div className="font-mono text-[11px] text-slate-500">
-                          {user.role}
-                        </div>
+                        <select
+                          value={user.role}
+                          disabled={busyAction}
+                          onChange={(e) =>
+                            void handleInlineRoleChange(user, e.target.value as StaffRole)
+                          }
+                          aria-label={`Đổi vai trò cho ${user.email}`}
+                          className="px-2 py-1 text-xs font-medium text-slate-900 bg-white border border-slate-300 hover:border-emerald-600 rounded-md focus:outline-none focus:border-emerald-700 cursor-pointer"
+                        >
+                          {STAFF_ROLES.map((r) => (
+                            <option key={r} value={r}>
+                              {ROLE_LABELS[r]}
+                            </option>
+                          ))}
+                        </select>
                       </td>
                       <td className="py-3 px-4 text-xs text-slate-700">
                         {user.unit}
                       </td>
-                      <td className="py-3 px-4 text-xs font-medium">
-                        {user.isActive ? (
-                          <span className="text-emerald-700">Đang hoạt động</span>
-                        ) : (
-                          <span className="text-red-700">Đã khóa truy cập</span>
-                        )}
+                      <td className="py-3 px-4 text-xs font-medium whitespace-nowrap">
+                        <button
+                          type="button"
+                          disabled={busyAction}
+                          onClick={() => void handleInlineToggleActive(user)}
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-xs font-medium transition-colors cursor-pointer ${
+                            user.isActive
+                              ? 'text-emerald-800 bg-emerald-50 border-emerald-200 hover:bg-emerald-100'
+                              : 'text-red-800 bg-red-50 border-red-200 hover:bg-red-100'
+                          }`}
+                          title={
+                            user.isActive
+                              ? 'Nhấn để khóa quyền đăng nhập'
+                              : 'Nhấn để mở khóa quyền đăng nhập'
+                          }
+                        >
+                          {user.isActive ? (
+                            <>
+                              <Unlock className="w-3 h-3" />
+                              Được đăng nhập
+                            </>
+                          ) : (
+                            <>
+                              <Lock className="w-3 h-3" />
+                              Đã khóa
+                            </>
+                          )}
+                        </button>
                       </td>
                       <td className="py-3 px-4 text-right">
                         <div className="inline-flex items-center gap-1.5">
@@ -989,6 +1251,126 @@ export function UserManagementTab({
                     : editingUser
                     ? 'Lưu thay đổi'
                     : 'Tạo tài khoản'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Batch Grant / Change Login Permissions for Multiple Accounts Modal */}
+      {batchModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-200 rounded-xl w-full max-w-xl overflow-hidden">
+            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+              <h3 className="text-base font-bold text-slate-900">
+                Cấp hoặc thay đổi quyền đăng nhập cho nhiều tài khoản
+              </h3>
+              <button
+                type="button"
+                onClick={() => setBatchModalOpen(false)}
+                className="p-1 text-slate-400 hover:text-slate-700 rounded cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleBatchGrantSubmit} className="p-6 space-y-4">
+              {batchError && (
+                <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800">
+                  {batchError}
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Danh sách Gmail (mỗi dòng 1 tài khoản; có thể nhập thêm: email, họ tên, đơn vị/ấp)
+                </label>
+                <textarea
+                  rows={5}
+                  required
+                  value={batchEmailsText}
+                  onChange={(e) => setBatchEmailsText(e.target.value)}
+                  placeholder={`canbo1@gmail.com, Nguyễn Văn A, Ấp 1\ncanbo2@gmail.com, Trần Thị B, Ấp 2\ncanbo3@gmail.com`}
+                  className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg focus:outline-none focus:border-emerald-700"
+                />
+                <p className="text-[11px] text-slate-500 mt-1">
+                  Tài khoản đã tồn tại sẽ được cập nhật sang vai trò &amp; trạng thái đăng nhập mới; tài khoản chưa có sẽ được tạo mới. Tài khoản Super Admin cố định luôn được bảo vệ.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    Vai trò áp dụng chung
+                  </label>
+                  <select
+                    value={batchRole}
+                    onChange={(e) => setBatchRole(e.target.value as StaffRole)}
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:border-emerald-700"
+                  >
+                    {STAFF_ROLES.map((r) => (
+                      <option key={r} value={r}>
+                        {ROLE_LABELS[r]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    Đơn vị / Ấp mặc định (nếu dòng không ghi riêng)
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    maxLength={120}
+                    list={batchRole === 'TRUONG_AP' ? 'batch-hamlet-options' : undefined}
+                    value={batchUnit}
+                    onChange={(e) => setBatchUnit(e.target.value)}
+                    placeholder={
+                      batchRole === 'TRUONG_AP'
+                        ? 'Nhập tên ấp thực tế...'
+                        : 'Phòng Kinh tế & Nông nghiệp'
+                    }
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-emerald-700"
+                  />
+                  {batchRole === 'TRUONG_AP' && (
+                    <datalist id="batch-hamlet-options">
+                      {hamletNames.map((h) => (
+                        <option key={h} value={h} />
+                      ))}
+                    </datalist>
+                  )}
+                </div>
+              </div>
+
+              <label className="flex items-center gap-2.5 pt-1 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={batchActive}
+                  onChange={(e) => setBatchActive(e.target.checked)}
+                  className="rounded border-slate-300 text-emerald-700 focus:ring-emerald-600"
+                />
+                <span className="text-sm text-slate-700">
+                  Cho phép đăng nhập ngay (bỏ tích nếu muốn khóa hàng loạt)
+                </span>
+              </label>
+
+              <div className="pt-4 border-t border-slate-200 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setBatchModalOpen(false)}
+                  className="px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg cursor-pointer"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  disabled={busyAction}
+                  className="px-4 py-2 text-sm font-semibold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 rounded-lg cursor-pointer"
+                >
+                  {busyAction ? 'Đang cập nhật...' : 'Áp dụng cho danh sách'}
                 </button>
               </div>
             </form>

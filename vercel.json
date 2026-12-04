@@ -1,0 +1,23 @@
+{
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        {
+          "key": "Cross-Origin-Opener-Policy",
+          "value": "same-origin-allow-popups"
+        }
+      ]
+    }
+  ],
+  "rewrites": [
+    {
+      "source": "/__/auth/:path*",
+      "destination": "https://wired-inkwell-dk4jk.firebaseapp.com/__/auth/:path*"
+    },
+    {
+      "source": "/((?!assets/|src/|__/).*)",
+      "destination": "/index.html"
+    }
+  ]
+}

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeftRight,
   CheckCircle2,
   ClipboardList,
   Droplets,
@@ -41,7 +42,7 @@ interface ToastMessage {
 }
 
 function DashboardShell() {
-  const { status, profile, logout } = useAuth();
+  const { status, profile, logout, switchAccount } = useAuth();
   const [activeTab, setActiveTab] = useState<AppTabId>('salinity');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);
@@ -212,14 +213,24 @@ function DashboardShell() {
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => void logout()}
-          className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-medium text-slate-200 bg-slate-800 hover:bg-slate-700 rounded-lg transition-colors cursor-pointer"
-        >
-          <LogOut className="w-3.5 h-3.5" />
-          Đăng xuất
-        </button>
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={() => void switchAccount()}
+            className="inline-flex items-center justify-center gap-1.5 px-2.5 py-2 text-xs font-medium text-slate-200 bg-slate-800 hover:bg-slate-700 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+          >
+            <ArrowLeftRight className="w-3.5 h-3.5" />
+            Đổi tài khoản
+          </button>
+          <button
+            type="button"
+            onClick={() => void logout()}
+            className="inline-flex items-center justify-center gap-1.5 px-2.5 py-2 text-xs font-medium text-red-200 bg-red-950/60 hover:bg-red-900/70 border border-red-900/60 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            Đăng xuất
+          </button>
+        </div>
       </div>
     </div>
   );
@@ -279,16 +290,34 @@ function DashboardShell() {
             </div>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0 text-xs text-slate-600">
-            <span className="hidden md:inline font-mono text-slate-500 truncate max-w-[220px]">
+          <div className="flex items-center gap-2.5 shrink-0 text-xs text-slate-600">
+            <span className="hidden xl:inline font-mono text-slate-500 truncate max-w-[200px]">
               {profile.email}
             </span>
-            <span className="hidden md:inline text-slate-300" aria-hidden="true">
+            <span className="hidden xl:inline text-slate-300" aria-hidden="true">
               ·
             </span>
-            <span className="font-semibold text-emerald-800 whitespace-nowrap">
+            <span className="hidden md:inline font-semibold text-emerald-800 whitespace-nowrap">
               {ROLE_LABELS[profile.role]}
             </span>
+            <button
+              type="button"
+              onClick={() => void switchAccount()}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              title="Chuyển sang tài khoản Google khác"
+            >
+              <ArrowLeftRight className="w-3.5 h-3.5 text-slate-500" />
+              <span className="hidden sm:inline">Đổi tài khoản</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => void logout()}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 hover:bg-red-100 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              title="Đăng xuất khỏi hệ thống"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              Đăng xuất
+            </button>
           </div>
         </header>
 
